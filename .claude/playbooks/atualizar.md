@@ -17,9 +17,11 @@ detecta que a instalacao esta atras da versao do repo.
    versao no ar.
 2. **Migracao de banco vem ANTES do deploy do codigo.** Nessa ordem, o codigo novo encontra o banco
    pronto. Na ordem inversa existe uma janela em que o codigo novo fala com um banco velho.
-3. **Toda migracao e aditiva** (`ADD COLUMN`) — nenhuma apaga dado nem muda coluna existente. Rodar
-   uma migracao ja aplicada **falha** (SQLite nao tem `ADD COLUMN IF NOT EXISTS`), e falhar assim e
-   inofensivo: nao escreve nada. Nunca "consertar" isso apagando tabela.
+3. **Toda migracao preserva os dados** — nenhuma apaga dado nem muda coluna existente. As de coluna
+   (`ADD COLUMN`) rodar de novo **falha** (SQLite nao tem `ADD COLUMN IF NOT EXISTS`), e falhar assim e
+   inofensivo: nao escreve nada. As de indice (005 e 006) sao idempotentes (`IF NOT EXISTS`): rodar de
+   novo nao e erro, e o `DROP INDEX` da 006 so tira um indice (indice nao e dado). Nunca "consertar"
+   apagando tabela.
 
 ---
 
@@ -47,6 +49,7 @@ negocio ("suas vendas passam a cair na planilha", nao "novo conector `sendSheets
 
 | Para chegar em | Acao de banco | Acao de config | Quebra algo? |
 |---|---|---|---|
+| **1.9.2** | `migrations/006_add_cleanup_and_email_indexes.sql` (**todos**, recomendada) | — (nenhuma) | Nao quebra o tracking, **mas aplicar tem custo de escrita**: criar indice grava 1 linha por linha indexada e o D1 Free recusa escritas apos 100 mil/dia. **Nao rode a 006 inteira num comando sem conferir a regra de custo** — ver "A migracao 006 da 1.9.2" |
 | **1.9.1** | — (nenhuma migracao) | — (nenhuma). O bloco `cookies` do `SITE_CONFIG` passa a ser ignorado e o `logging.retention_days` nunca foi lido: os dois podem sair | Nao quebra; muda numero: com GA4, some a linha `google_analytics_4 \| page_view` do D1 (o `page_view` passou para o navegador); quem configurou o `cookies.user` da 1.9.0 da id novo a quem so tinha a chave antiga — ver "Mudancas de comportamento da 1.9.1" |
 | **1.9.0** | — (nenhuma migracao) | Opcional, tudo opt-in: `platforms.ga4.unattributed_purchases`, `fdv.ip_fallback`, `collect_url` — ver abaixo (o `cookies.user` que a 1.9.0 trazia saiu na 1.9.1). **Excecao:** quem tinha `collect_url` absoluto como patch local no `serve-webjs.js` poe a chave no `SITE_CONFIG` no **mesmo** deploy | Nao — sem as chaves nada some; ver "Mudancas de comportamento da 1.9.0" |
 | **1.8.0** | — | Opcional: route `{dominio}/fb/*` no `wrangler.toml` (o `git pull` nao a traz) + `platforms.meta.pixel_proxy: true` — ver abaixo | Nao — sem a flag nada muda |
@@ -57,6 +60,75 @@ negocio ("suas vendas passam a cair na planilha", nao "novo conector `sendSheets
 
 **Pulou versoes?** Rode as migracoes **em ordem crescente**, uma de cada vez, conferindo cada uma
 antes da proxima.
+
+### A migracao 006 da 1.9.2
+
+**`006_add_cleanup_and_email_indexes.sql` — para TODOS (recomendada).** Cria o indice que faltava na
+limpeza do `user_store` (`updated_at`) e na do `webhook_raw` (`timestamp`), troca o indice de e-mail da
+005 (que a consulta nao usava) por um `COLLATE NOCASE`, e apaga o antigo. Nenhum dado muda; muda
+uma linha de codigo (a busca por e-mail ganha `AND email <> ''`), que so rende com o deploy da 1.9.2
+(aplique a 006 antes do deploy). `CREATE INDEX IF NOT EXISTS` / `DROP INDEX IF EXISTS` sao **idempotentes**: rodar
+duas vezes nao e erro. Sem ela o tracking funciona igual, mas a cada limpeza o D1 le a tabela inteira
+(medido: 3,96 milhoes de linhas em 24 h num site de ~4,4 mil page views/dia, 79% do teto gratis).
+
+> 🛑 **Criar indice custa ESCRITA, e o D1 Free recusa escritas depois de 100 mil linhas por dia.**
+> Cada `CREATE INDEX` grava 1 linha por linha indexada. O limite e **por conta** (todos os bancos D1
+> somam) e zera as 00:00 UTC = **21:00 de Brasilia**. Estourado, **todas as escritas do tracking falham**
+> (identidade, eventos e webhooks gravados nesse intervalo se perdem) ate a virada. Por isso a 006
+> **nao e "um comando"** para qualquer banco.
+
+**Regra de custo (confira antes de aplicar).**
+
+```bash
+npx wrangler d1 execute tracking_db --remote --command "SELECT (SELECT COUNT(*) FROM user_store) AS user_store, (SELECT COUNT(*) FROM webhook_raw) AS webhook_raw"
+```
+
+Custo da 006 inteira ≈ **1 × `user_store` + `webhook_raw`** linhas escritas (o indice de `updated_at` grava
+1 por visitante; o de e-mail e parcial e so grava quem tem e-mail), **+ o `DROP INDEX`**, cujo custo a
+documentacao do D1 nao informa (anote o `rows_written` na primeira aplicacao).
+Some as escritas que a **conta** ja fez no dia UTC (painel da Cloudflare >
+D1 > "rows written"). No plano **Free**, se `custo + escritas do dia` chegar perto de ~90 mil, **nao rode
+o arquivo inteiro**: siga a Opcao A ou B. Instalacao pequena (ex.: `user_store` abaixo de ~15 mil linhas e
+dia calmo) aplica a 006 inteira a qualquer hora:
+
+```bash
+npx wrangler d1 execute tracking_db --file=./migrations/006_add_cleanup_and_email_indexes.sql --remote
+```
+
+**Opcao A — Workers Paid (US$ 5/mes) antes da 006 (recomendada para base grande).** O plano inclui 50
+milhoes de linhas escritas por mes e nao tem teto diario: a 006 entra a qualquer hora (fora de live ou
+lancamento). Vale tambem porque, depois dela, o gargalo do Free deixa de ser a leitura e passa a ser a
+escrita (cada evento grava uma linha por destino no log `events`, mais os indices).
+
+**Opcao B — ficar no Free: um indice por comando, perto da virada.** Escolha um dia **sem live ou
+lancamento** e comece entre **20h45 e 20h50 de Brasilia** (ou num dia de pouco trafego). **Nunca logo
+apos as 21h:** o custo cairia no dia UTC novo, o pior caso (bloqueio de ate 24 h). Se nao comecou ate
+20h55, deixe para o dia seguinte. Antes, confira no painel que as escritas da conta no dia UTC estao
+baixas (≤ ~38 mil e 1 indice de ~57 mil cabe; confira a conta pelo tamanho do seu banco). Um `--command`
+por indice, com `--json` para ler o `rows_written` real de cada um (anote, principalmente o do `DROP`):
+
+```bash
+# noite 1 (resolve ~91% das leituras)
+npx wrangler d1 execute tracking_db --remote --json --command "CREATE INDEX IF NOT EXISTS idx_user_store_updated_at ON user_store (updated_at)"
+npx wrangler d1 execute tracking_db --remote --json --command "CREATE INDEX IF NOT EXISTS idx_webhook_raw_timestamp ON webhook_raw (timestamp)"
+# o de e-mail e parcial e pequeno: crie ANTES do DROP (o DROP, de custo desconhecido, e o que pode esperar)
+npx wrangler d1 execute tracking_db --remote --json --command "CREATE INDEX IF NOT EXISTS idx_user_store_email_nocase ON user_store (email COLLATE NOCASE) WHERE email <> ''"
+npx wrangler d1 execute tracking_db --remote --json --command "DROP INDEX IF EXISTS idx_user_store_email"
+```
+
+Se algum comando for recusado pelo teto, repita na noite seguinte: todos sao idempotentes. No fim, rode
+a conferencia abaixo. (Os comandos acima repetem o SQL de `migrations/006_*.sql`; se o arquivo mudar, o
+arquivo manda.)
+
+Instalacao nova nao precisa: o `schema.sql` ja cria tudo. A 006 so mexe em indices, entao nao ha
+`PRAGMA` de coluna para conferir; para ver o resultado:
+
+```bash
+npx wrangler d1 execute tracking_db --remote --command "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name IN ('user_store','webhook_raw')"
+```
+
+Devem aparecer `idx_user_store_updated_at`, `idx_user_store_email_nocase` e `idx_webhook_raw_timestamp`
+(e **nao** mais `idx_user_store_email`).
 
 ### Mudancas de comportamento da 1.9.1
 

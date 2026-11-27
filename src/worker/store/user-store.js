@@ -101,13 +101,16 @@ export async function getUserStore(db, marcaUser) {
 // conversoes sairam com identidade — 19 recuperadas por aqui.
 //
 // COLLATE NOCASE cobre a base gravada antes da normalizacao. O indice de apoio
-// (idx_user_store_email) vem do schema.sql / migrations/005; sem ele a query ainda
-// funciona, so que com full scan.
+// (idx_user_store_email_nocase, em NOCASE e parcial `WHERE email <> ''`) vem do schema.sql /
+// migrations/006; o idx_user_store_email da 005 era BINARY e esta consulta nao o usava. O
+// `AND email <> ''` e o que deixa o planejador usar o indice parcial (o upsert grava '' para quem
+// nao tem e-mail); como o e-mail normalizado acima nunca e vazio, nao muda o resultado. Sem o
+// indice a query ainda funciona, so que com full scan.
 export async function getUserStoreByEmail(db, email) {
   const normalized = String(email || '').trim().toLowerCase();
   if (!normalized) return null;
   return db.prepare(
-    'SELECT * FROM user_store WHERE email = ? COLLATE NOCASE ORDER BY updated_at DESC LIMIT 1'
+    "SELECT * FROM user_store WHERE email = ? COLLATE NOCASE AND email <> '' ORDER BY updated_at DESC LIMIT 1"
   ).bind(normalized).first();
 }
 

@@ -1,4 +1,4 @@
-/*! Verdadeiro Trackeamento v1.9.1 | criado por @estruturamais | https://instagram.com/estruturamais */
+/*! Verdadeiro Trackeamento v1.9.2 | criado por @estruturamais | https://instagram.com/estruturamais */
 (function() {
   'use strict';
 

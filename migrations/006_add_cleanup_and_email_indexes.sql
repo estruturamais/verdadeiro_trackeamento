@@ -1,0 +1,53 @@
+-- Migration 006: indices que faltavam na limpeza e na busca por e-mail (hotfix 1.9.2)
+--
+-- Motivo: medido num cliente real (VT 1.9.1, ~4,4 mil page views/dia, 57 mil linhas no
+-- user_store): o D1 leu 3,96 milhoes de linhas em 24 h — 79% do teto gratis de 5 milhoes
+-- por dia. Passando do teto o D1 Free bloqueia as consultas e o tracking para.
+-- Tres consultas faziam varredura da tabela inteira:
+--
+--   1. DELETE FROM user_store WHERE updated_at < datetime('now','-90 days')
+--      Sem indice em `updated_at` = SCAN user_store a CADA limpeza (91% das leituras).
+--   2. SELECT * FROM user_store WHERE email = ? COLLATE NOCASE ORDER BY updated_at DESC
+--      O `idx_user_store_email` (migration 005) foi criado em BINARY: a consulta, que
+--      compara em NOCASE, nao o usava (SCAN + TEMP B-TREE). Este indice o substitui.
+--   3. DELETE FROM webhook_raw WHERE timestamp < datetime('now','-14 days')
+--      O indice existente comeca por `site_id`, entao a limpeza lia ~800 linhas.
+--
+-- Esta migration so cria indices e apaga um indice antigo: nenhum dado muda e o comportamento
+-- nao muda (uma linha de codigo, a busca por e-mail, so rende com o deploy da 1.9.2). Rodar e RECOMENDADO para todo projeto 1.9.1 ou anterior; sem ela
+-- tudo continua funcionando, so que lendo muito mais linhas do D1.
+--
+-- DROP do `idx_user_store_email` (005): a unica consulta por e-mail em `user_store` e a do
+-- item 2 (`getUserStoreByEmail`), que usa o indice novo. Manter o antigo so custaria uma
+-- escrita extra por linha. (A tabela `subscriptions` tem indice proprio, na migration 004.)
+--
+-- Por que o indice de e-mail e parcial (`WHERE email <> ''`) e sem `updated_at`: cada indice a
+-- mais custa escrita (D1 conta linha de indice em rows_written). O upsert do `user_store` grava
+-- `''` (e NAO NULL) para o visitante sem e-mail, entao o filtro tem de ser `<> ''`: com
+-- `IS NOT NULL` o indice teria todas as linhas. Parcial de verdade = so quem tem e-mail entra
+-- (medido: ~57 entradas em vez de ~57 mil num banco de 57 mil visitantes). A consulta do codigo
+-- (`getUserStoreByEmail`) leva `AND email <> ''` para o planejador poder usar o indice parcial;
+-- buscar e-mail vazio nunca foi caso valido (o codigo ja devolve null antes de consultar).
+-- Sem `updated_at` no indice = o upsert que so renova `updated_at` nao reescreve este indice; o
+-- `ORDER BY updated_at DESC` ordena so as poucas linhas do mesmo e-mail.
+-- O unico indice que paga escrita extra a cada upsert e o de `updated_at`, o que torna a
+-- limpeza quase gratuita (ver o doc da melhoria).
+--
+-- ATENCAO: esta migration so e completa junto com o codigo 1.9.2 (a consulta com
+-- `AND email <> ''`). Com o codigo antigo a busca por e-mail volta a varrer a tabela (sem erro,
+-- so sem o ganho): faca o deploy da 1.9.2 depois de aplicar a migration.
+--
+-- Sem comando de transacao no arquivo: o D1 recusa. CREATE INDEX IF NOT EXISTS / DROP INDEX IF EXISTS
+-- sao idempotentes — rodar duas vezes nao e erro. Instalacao nova ja nasce com tudo isto
+-- pelo `schema.sql`.
+--
+-- ATENCAO ao custo: criar indice grava 1 linha por linha indexada e o D1 Free recusa escritas depois de
+-- 100 mil por dia. ANTES de rodar o arquivo inteiro, leia a regra de custo do `atualizar.md` (secao da 006).
+--
+-- Como executar (D1 wrangler):
+--   wrangler d1 execute tracking_db --file=./migrations/006_add_cleanup_and_email_indexes.sql --remote
+
+CREATE INDEX IF NOT EXISTS idx_user_store_updated_at ON user_store (updated_at);
+CREATE INDEX IF NOT EXISTS idx_user_store_email_nocase ON user_store (email COLLATE NOCASE) WHERE email <> '';
+CREATE INDEX IF NOT EXISTS idx_webhook_raw_timestamp ON webhook_raw (timestamp);
+DROP INDEX IF EXISTS idx_user_store_email;

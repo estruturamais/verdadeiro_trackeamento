@@ -19,7 +19,7 @@ zero até o tracking validado em produção.
 
 ## Versão
 
-**Versão atual: 1.9.1**
+**Versão atual: 1.9.2**
 
 Para saber qual versão uma instalação roda, pergunte ao assistente *"qual a versão do seu VT?"* — ele
 lê o número (a) deste README e do `package.json` e (b) **direto da Cloudflare**: na 1ª linha do script
@@ -27,6 +27,20 @@ servido em `https://{dominio}/tracking/web.js` (e no campo `vt_version` do confi
 (b) sobrevive mesmo que o usuário apague os arquivos locais. O histórico abaixo mapeia cada versão às
 novidades:
 
+- **1.9.2** — **Correção das leituras do D1 (hotfix).** Medido num cliente real (~2,2 mil page views/dia),
+  o D1 leu **3,96 milhões de linhas em 24 h — 79% do teto grátis de 5 milhões por dia** (num dia de pico
+  passa do teto, o D1 Free bloqueia e o tracking para). 91% vinha da limpeza do `user_store`, que varria a tabela inteira
+  por falta de índice em `updated_at`; a busca por e-mail (`COLLATE NOCASE`) também varria a tabela, porque
+  o índice da 005 não a atendia. A **migração 006** cria os três índices que faltavam (e troca o índice de
+  e-mail da 005 por um que a consulta usa): a limpeza passa de ~60 mil linhas lidas para ~0 em regime
+  normal. **Nenhuma mudança de configuração** e uma só no código: a busca por e-mail ganha `AND email <> ''`
+  (mesma resposta, só deixa o planejador usar o índice parcial). Instalação nova já vem certa pelo
+  `schema.sql`. Quem já roda a 1.9.1 ou anterior aplica a 006 **antes** do deploy, **com cuidado: criar índice
+  grava uma linha por linha indexada e o D1 Free recusa escritas depois de 100 mil por dia**. Custo ≈ 1 ×
+  `user_store` + `webhook_raw` (+ o `DROP INDEX`, desconhecido): num banco de ~57 mil visitantes são ~58 mil
+  linhas, que somadas às escritas do dia podem passar do teto e travar o tracking até as 21h de Brasília.
+  Regra de custo, Opção A (Workers Paid) e Opção B (um índice por comando, perto de 20h45–20h50 BRT) no
+  `atualizar.md`.
 - **1.9.1** — **`fbp` no `PageView` desde a 1ª página, `page_view` do GA4 pelo navegador (identidade
   certa em qualquer container), identidade sempre em `marca_user` e um onboarding que desliga o que
   contaria em dobro.** **`fbp`:** o `web.js` é o 1º elemento do `<head>` e
