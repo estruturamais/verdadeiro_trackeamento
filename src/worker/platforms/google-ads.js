@@ -20,7 +20,9 @@ import { cleanSecret, digitsOnly } from '../shared/helpers.js';
 import { sha256 } from '../shared/hash.js';
 
 const DATA_MANAGER_URL = 'https://datamanager.googleapis.com/v1/events:ingest';
-const GOOGLE_ADS_API = 'https://googleads.googleapis.com/v21';
+// v21 (e v19/v20) foram DESLIGADAS pelo Google (respondem 404): o lookup da acao e o modo legado
+// `conversion_upload` falhavam. v26 vale ate novembro de 2027 (tabela de sunset da Google Ads API).
+const GOOGLE_ADS_API = 'https://googleads.googleapis.com/v26';
 const OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
 // Cache do access token no escopo do modulo. O isolate do Worker e reusado entre

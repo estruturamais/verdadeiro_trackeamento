@@ -1,5 +1,6 @@
 import { logEvent } from '../shared/logger.js';
 import { cleanSecret } from '../shared/helpers.js';
+import { META_GRAPH_BASE } from '../shared/meta-api.js';
 
 const META_EVENT_NAMES = {
   page_view: 'PageView', contact: 'Contact', lead: 'Lead',
@@ -98,7 +99,7 @@ export async function sendMetaCAPI(pixelId, accessToken, eventName, eventId, has
   let gotResponse = false;
   try {
     const res = await fetch(
-      `https://graph.facebook.com/v21.0/${pixelId}/events`,
+      `${META_GRAPH_BASE}/${pixelId}/events`,
       {
         method: 'POST',
         headers: {
@@ -229,7 +230,7 @@ export async function sendMetaCAPIWebhook(pixelId, accessToken, eventName, hashe
   let gotResponse = false;
   try {
     const res = await fetch(
-      `https://graph.facebook.com/v21.0/${pixelId}/events`,
+      `${META_GRAPH_BASE}/${pixelId}/events`,
       {
         method: 'POST',
         headers: {

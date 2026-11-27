@@ -19,7 +19,7 @@ zero até o tracking validado em produção.
 
 ## Versão
 
-**Versão atual: 1.9.3**
+**Versão atual: 1.9.4**
 
 Para saber qual versão uma instalação roda, pergunte ao assistente *"qual a versão do seu VT?"* — ele
 lê o número (a) deste README e do `package.json` e (b) **direto da Cloudflare**: na 1ª linha do script
@@ -27,6 +27,16 @@ servido em `https://{dominio}/tracking/web.js` (e no campo `vt_version` do confi
 (b) sobrevive mesmo que o usuário apague os arquivos locais. O histórico abaixo mapeia cada versão às
 novidades:
 
+- **1.9.4** — **Meta: a Graph API sobe de v21.0 para v25.0.** ⚠️ **Prazo: a v21.0 expira em 21/01/2027.** Depois
+  disso, pela regra da Meta, a chamada à versão expirada é atendida pela versão mais antiga ainda válida: os eventos seguem
+  chegando, mas o comportamento passa a ser o de outra versão sem aviso, e o VT fica a uma expiração de parar. A versão agora é uma
+  constante única (`src/worker/shared/meta-api.js`), usada pela CAPI e pelo `/debug`; a v25.0 vale até 29/07/2028.
+  Conferido no changelog oficial da Graph API (v22 a v25): nenhuma mudança toca `/{pixel}/events` (`user_data`,
+  `custom_data`, `action_source`, `event_source_url`, respostas e erros), então o payload não muda. **Google Ads:** a constante da Google Ads API
+  estava na **v21, que o Google já desligou (404)**: quem não tem `conversion_action_id_purchase` numérico (lookup da ação por
+  rótulo/tipo) ou usa `upload_api: "conversion_upload"` estava com o `purchase` do Google falhando. Subiu para a **v26** (vale até
+  nov/2027); o caminho Data Manager (`v1`) não muda e quem tem o id numérico não era afetado. **Sem migração e
+  sem configuração nova: basta o deploy** — de preferência já, antes do prazo.
 - **1.9.3** — **PagTrust: o id do visitante volta a chegar no webhook.** A PagTrust usa o mesmo payload da
   Hotmart (o parser é o da Hotmart e lê o id em `origin.xcod`), mas a tabela de gateways do `web.js` mandava o
   id em `sck`, o mesmo campo das UTMs: o webhook nunca o achava e a venda saía sem identidade. A entrada da

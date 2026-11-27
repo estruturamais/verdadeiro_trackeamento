@@ -230,7 +230,7 @@ se falhar tambem numa segunda tentativa espacada.
 3. **Descartar a credencial — por ENVIO, nunca por leitura.** Enviar um `PageView` sintetico direto a
    Graph API, fora do Worker, com o mesmo token:
    ```bash
-   curl -s -X POST "https://graph.facebook.com/v21.0/{pixel_id}/events" \
+   curl -s -X POST "https://graph.facebook.com/v25.0/{pixel_id}/events" \
      -H "Authorization: Bearer {token}" -H "Content-Type: application/json" \
      -d '{"data":[{"event_name":"PageView","event_time":{epoch_s},"event_id":"diag","action_source":"website","user_data":{"external_id":["diag"]}}]}'
    ```
@@ -239,7 +239,7 @@ se falhar tambem numa segunda tentativa espacada.
 4. Sobrou o **valor armazenado no cofre** → reenviar o **mesmo** token por `wrangler secret bulk` e
    retestar (respeitando o aviso de propagacao).
 
-> **NAO validar token de CAPI por leitura.** `GET graph.facebook.com/v21.0/{pixel_id}` da **falso
+> **NAO validar token de CAPI por leitura.** `GET graph.facebook.com/v25.0/{pixel_id}` da **falso
 > negativo**: um token de CAPI perfeitamente funcional pode nao ter permissao de *leitura* e devolver
 > `{"error":{"message":"(#100) Missing Permission","code":100}}` enquanto o **envio** com o mesmo
 > token responde `{"events_received":1}`. Quem le o `(#100)` como "token ruim" pede um token novo ao

@@ -49,6 +49,7 @@ negocio ("suas vendas passam a cair na planilha", nao "novo conector `sendSheets
 
 | Para chegar em | Acao de banco | Acao de config | Quebra algo? |
 |---|---|---|---|
+| **1.9.4** | — (nenhuma migracao) | — (nenhuma) | Nao quebra nada: a CAPI da Meta passa de `graph.facebook.com/v21.0` para `v25.0` (payload igual). **Todos devem atualizar ate 21/01/2027** (prazo da Meta); depois dessa data a Meta passa a atender a chamada pela versao mais antiga ainda valida (o evento segue chegando, mas com o comportamento de outra versao, sem aviso). **Google Ads:** a Google Ads API sobe de `v21` (ja desligada, 404) para `v26` — quem usa o lookup da acao de conversao (sem `conversion_action_id_purchase` numerico) ou `upload_api: "conversion_upload"` volta a enviar o `purchase`. Ver "Mudancas de comportamento da 1.9.4". |
 | **1.9.3** | — (nenhuma migracao) | **So PagTrust:** quem tem `gateways_config.pagtrust` no `SITE_CONFIG` (toda instalacao feita pelo playbook com PagTrust) troca `"indexador": "sck"` por `"indexador": "xcod"` (o `caminho` continua `sck`) **no mesmo deploy**. Sem `gateways_config`: nada a fazer. Quem nao usa PagTrust: nada | So para quem usa **PagTrust**: o link do checkout passa a levar o id em `xcod` e as UTMs em `sck` (como a Hotmart), e o webhook passa a achar o visitante; as UTMs da venda PagTrust deixam de vir com o id no `utm_source`. Nao quebra nada, mas **o deploy sozinho nao muda nada** para quem tem `gateways_config` — ver "Mudancas de comportamento da 1.9.3" |
 | **1.9.2** | `migrations/006_add_cleanup_and_email_indexes.sql` (**todos**, recomendada) | — (nenhuma) | Nao quebra o tracking, **mas aplicar tem custo de escrita**: criar indice grava 1 linha por linha indexada e o D1 Free recusa escritas apos 100 mil/dia. **Nao rode a 006 inteira num comando sem conferir a regra de custo** — ver "A migracao 006 da 1.9.2" |
 | **1.9.1** | — (nenhuma migracao) | — (nenhuma). O bloco `cookies` do `SITE_CONFIG` passa a ser ignorado e o `logging.retention_days` nunca foi lido: os dois podem sair | Nao quebra; muda numero: com GA4, some a linha `google_analytics_4 \| page_view` do D1 (o `page_view` passou para o navegador); quem configurou o `cookies.user` da 1.9.0 da id novo a quem so tinha a chave antiga — ver "Mudancas de comportamento da 1.9.1" |
@@ -132,6 +133,24 @@ npx wrangler d1 execute tracking_db --remote --command "SELECT name FROM sqlite_
 
 Devem aparecer `idx_user_store_updated_at`, `idx_user_store_email_nocase` e `idx_webhook_raw_timestamp`
 (e **nao** mais `idx_user_store_email`).
+
+### Mudancas de comportamento da 1.9.4
+
+> ⚠️ **PRAZO: 21/01/2027.** A Graph API v21.0 da Meta expira nessa data. Depois dela, pela regra da Meta, a chamada a versao
+> expirada e atendida pela versao mais antiga ainda valida: os eventos de servidor (CAPI) seguem chegando, mas com o comportamento
+> de outra versao, sem aviso, e a instalacao fica a uma expiracao de parar. Atualize **todas** as instalacoes antes disso.
+
+**So a versao da Graph API.** O Worker chamava `graph.facebook.com/v21.0/{pixel}/events` (envio da CAPI e a previa do
+`/debug`); passa a chamar `v25.0` (vale ate 29/07/2028), numa constante unica em `src/worker/shared/meta-api.js`. O
+payload nao muda (o changelog da Graph API v22 a v25 nao tem alteracao na Conversions API).
+
+**Google Ads API v21 -> v26.** A constante `GOOGLE_ADS_API` (`google-ads.js`) estava na v21, que o Google **desligou** (`POST .../v21/...` responde 404; v19 e v20 idem; v22, v23 e v26 existem). Ela e usada so em dois lugares: o lookup da acao de conversao (`googleAds:searchStream`: roda quando o config **nao** tem `conversion_action_id_purchase` numerico e ha `GOOGLE_ADS_DEVELOPER_TOKEN`) e o modo `upload_api: "conversion_upload"` (`:uploadClickConversions`). Quem esta nesses casos estava com o `purchase` do Google falhando (`conversion_action_lookup_failed` / 404); depois do deploy volta sozinho, sem config nova. **Nao e afetado:** quem usa o id numerico + Data Manager (`v1`, caminho padrao). Conferido no guia de upgrade e nas notas de versao da Google (v22 a v26): nenhuma quebra em `ConversionAction` (`id`, `name`, `type`, `category`, `tag_snippets`), no `searchStream` nem no `uploadClickConversions` (a unica mudanca de conversao, a remocao do `debug_enabled`, e da v22 e o VT nao envia esse campo). Para conferir: o primeiro `purchase` seguinte deve ter `status_code` 200 na linha `google_ads` (`/collect/logs`).
+
+**Sem migracao, sem config nova: so o deploy do Worker.**
+Para conferir depois do deploy: abra `https://{dominio}/collect/debug?event=page_view` (com a
+autenticacao que o endpoint ja pede) e veja `.../v25.0/{pixel}/events` em `meta_capi_standard.url`; e um evento real deve aparecer no
+Events Manager (Testar eventos) como recebido. Se a Meta recusar o envio, a mensagem de erro (ate 500 caracteres da resposta) fica no
+registro do evento, no `/collect/logs`.
 
 ### Mudancas de comportamento da 1.9.3
 

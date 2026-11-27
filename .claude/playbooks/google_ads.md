@@ -159,7 +159,7 @@ Notas campo a campo:
 
 ### Caminho legado (`upload_api: "conversion_upload"`)
 
-`POST https://googleads.googleapis.com/v21/customers/{customer_id}:uploadClickConversions`, com os
+`POST https://googleads.googleapis.com/v26/customers/{customer_id}:uploadClickConversions`, com os
 headers `developer-token` e `login-customer-id`. Atencao a duas armadilhas ja pagas:
 - A URL **nao** e `customers/{id}/conversionUploads:upload` — essa devolve **404 em HTML**.
 - `conversionDateTime` exige `yyyy-MM-dd HH:mm:ss+HH:mm`; ISO puro e recusado.

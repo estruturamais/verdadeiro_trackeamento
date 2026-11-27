@@ -2,6 +2,7 @@ import { getConfig, detectSiteId } from '../shared/config.js';
 import { hashPII } from '../shared/hash.js';
 import { generateId } from '../shared/helpers.js';
 import { getUserStore } from '../store/user-store.js';
+import { META_GRAPH_BASE } from '../shared/meta-api.js';
 
 export async function handleDebug(request, env) {
   const url = new URL(request.url);
@@ -37,7 +38,7 @@ export async function handleDebug(request, env) {
   // Meta CAPI — pixel padrao
   if (config.platforms?.meta?.pixel_id) {
     wouldSendTo.meta_capi_standard = {
-      url: `https://graph.facebook.com/v21.0/${config.platforms.meta.pixel_id}/events`,
+      url: `${META_GRAPH_BASE}/${config.platforms.meta.pixel_id}/events`,
       payload: {
         data: [{
           event_name: eventName,
@@ -57,7 +58,7 @@ export async function handleDebug(request, env) {
   // Meta CAPI — pixel purchase
   if (config.platforms?.meta?.pixel_id_purchase) {
     wouldSendTo.meta_capi_purchase = {
-      url: `https://graph.facebook.com/v21.0/${config.platforms.meta.pixel_id_purchase}/events`,
+      url: `${META_GRAPH_BASE}/${config.platforms.meta.pixel_id_purchase}/events`,
       payload: {
         data: [{
           event_name: eventName,

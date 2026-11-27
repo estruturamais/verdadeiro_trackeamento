@@ -320,11 +320,11 @@ Notas sobre `custom_data`:
 
 ## API
 
-- **Endpoint:** `POST https://graph.facebook.com/v21.0/{pixelId}/events`
+- **Endpoint:** `POST https://graph.facebook.com/v25.0/{pixelId}/events`
 - **Headers:**
   - `Authorization: Bearer {accessToken}`
   - `Content-Type: application/json`
-- **Versao da API:** `v21.0`
+- **Versao da API:** `v25.0` (constante unica `META_GRAPH_VERSION` em `src/worker/shared/meta-api.js`; ate a 1.9.3 era `v21.0`, que a Meta desliga em 21/01/2027)
 
 ### Resolucao de credenciais no codigo
 
