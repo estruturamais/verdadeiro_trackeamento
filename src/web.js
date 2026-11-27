@@ -157,10 +157,14 @@
       caminho: 'caminho',
       indexador: 'utm_perfect'
     },
+    // PagTrust = Hotmart (mesmo payload, e o parser e o da Hotmart: le o id em `origin.xcod` e as
+    // UTMs em `origin.sck`). Antes da 1.9.3 tinha `indexador: 'sck'`, que gravava o id no mesmo
+    // campo das UTMs e o webhook nunca o achava no xcod.
     pagtrust: {
       domains: ['pagtrust.com', 'pagtrust.com.br', 'checkout.pagtrust.com.br'],
       caminho: 'sck',
-      indexador: 'sck'
+      indexador: 'xcod',
+      user_params: { email: 'email', phone: 'phonenumber', name: 'name' }
     },
     payt: {
       domains: ['payt.com.br', 'checkout.payt.com.br', 'payt.site'],

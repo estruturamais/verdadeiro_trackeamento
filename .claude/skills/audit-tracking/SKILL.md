@@ -353,7 +353,7 @@ elos em `.claude/references/marca-user.md`):
 
 1. **(parser) `webhook_raw.payload` tem o campo do indexador?** Sim mas o parser retornou vazio →
    corrigir o `path` em `src/worker/gateways/{gateway}.js`. Nao tem no raw → seguir.
-2. **(injecao) `gateways_config`** tem o `indexador` certo (`xcod` Hotmart, `sck` Kiwify,
+2. **(injecao) `gateways_config`** tem o `indexador` certo (`xcod` Hotmart/PagTrust, `sck` Kiwify,
    `marca_user` Hubla/Lastlink/Tutory, `utm_perfect` PerfectPay)? A URL do checkout carrega o
    parametro? (confirmar na Camada 3 — URL pos redirecionamento). Errado/ausente → corrigir config e
    re-deploy.
@@ -790,7 +790,7 @@ usar a **2.10** (o diagnostico da propria Google) antes de pedir qualquer print.
 - **3.1 `?debug=1`:** orientar acessar `{dominio}/{pagina}?debug=1`, abrir o console (F12 > Console)
   e relatar os logs `[Tracking] ...` e o `marca_user` capturado.
 - **3.2 Passagem do indexador:** pedir a **URL completa do checkout apos o redirecionamento** e
-  confirmar que o **parametro certo daquele gateway** carrega o `marca_user` (`xcod` Hotmart,
+  confirmar que o **parametro certo daquele gateway** carrega o `marca_user` (`xcod` Hotmart/PagTrust,
   `sck` Kiwify, `marca_user` Hubla/Lastlink/Tutory, `utm_perfect` PerfectPay, etc. — ler de
   `gateways_config`).
 - **3.3 Proxy do Meta Pixel** (so com `pixel_proxy` ligado): na aba Network filtrando `fb/`, devem

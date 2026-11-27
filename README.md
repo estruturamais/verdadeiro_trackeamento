@@ -19,7 +19,7 @@ zero até o tracking validado em produção.
 
 ## Versão
 
-**Versão atual: 1.9.2**
+**Versão atual: 1.9.3**
 
 Para saber qual versão uma instalação roda, pergunte ao assistente *"qual a versão do seu VT?"* — ele
 lê o número (a) deste README e do `package.json` e (b) **direto da Cloudflare**: na 1ª linha do script
@@ -27,6 +27,15 @@ servido em `https://{dominio}/tracking/web.js` (e no campo `vt_version` do confi
 (b) sobrevive mesmo que o usuário apague os arquivos locais. O histórico abaixo mapeia cada versão às
 novidades:
 
+- **1.9.3** — **PagTrust: o id do visitante volta a chegar no webhook.** A PagTrust usa o mesmo payload da
+  Hotmart (o parser é o da Hotmart e lê o id em `origin.xcod`), mas a tabela de gateways do `web.js` mandava o
+  id em `sck`, o mesmo campo das UTMs: o webhook nunca o achava e a venda saía sem identidade. A entrada da
+  PagTrust agora copia a da Hotmart (`sck` com as UTMs, `xcod` com o id); as UTMs da venda PagTrust também
+  deixam de vir com o id no `utm_source`. **Sem migração. Atenção ao `gateways_config`:** o bloco do `SITE_CONFIG`
+  substitui a tabela do `web.js`, então quem tem `gateways_config` com PagTrust troca o `indexador` de `sck`
+  para `xcod` (no mesmo deploy; passo a passo no `atualizar.md`); sem `gateways_config`, basta o deploy.
+  Comprovado por regressão (link no navegador e webhook pelo `xcod`).
+  Aproveita para corrigir nos docs o custo **medido** da migração 006 (ver 1.9.2).
 - **1.9.2** — **Correção das leituras do D1 (hotfix).** Medido num cliente real (~2,2 mil page views/dia),
   o D1 leu **3,96 milhões de linhas em 24 h — 79% do teto grátis de 5 milhões por dia** (num dia de pico
   passa do teto, o D1 Free bloqueia e o tracking para). 91% vinha da limpeza do `user_store`, que varria a tabela inteira
@@ -36,9 +45,10 @@ novidades:
   normal. **Nenhuma mudança de configuração** e uma só no código: a busca por e-mail ganha `AND email <> ''`
   (mesma resposta, só deixa o planejador usar o índice parcial). Instalação nova já vem certa pelo
   `schema.sql`. Quem já roda a 1.9.1 ou anterior aplica a 006 **antes** do deploy, **com cuidado: criar índice
-  grava uma linha por linha indexada e o D1 Free recusa escritas depois de 100 mil por dia**. Custo ≈ 1 ×
-  `user_store` + `webhook_raw` (+ o `DROP INDEX`, desconhecido): num banco de ~57 mil visitantes são ~58 mil
-  linhas, que somadas às escritas do dia podem passar do teto e travar o tracking até as 21h de Brasília.
+  grava uma linha por linha indexada e o D1 Free recusa escritas depois de 100 mil por dia**. Custo (medido) ≈
+  `user_store` + visitantes com e-mail + `webhook_raw` (o `CREATE INDEX` grava as linhas indexadas + 1; o `DROP INDEX`, 1):
+  num banco de ~57 mil visitantes são ~60 mil linhas, que somadas às escritas do dia podem passar do teto e
+  travar o tracking até as 21h de Brasília.
   Regra de custo, Opção A (Workers Paid) e Opção B (um índice por comando, perto de 20h45–20h50 BRT) no
   `atualizar.md`.
 - **1.9.1** — **`fbp` no `PageView` desde a 1ª página, `page_view` do GA4 pelo navegador (identidade

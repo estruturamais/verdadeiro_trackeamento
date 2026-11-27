@@ -49,6 +49,7 @@ negocio ("suas vendas passam a cair na planilha", nao "novo conector `sendSheets
 
 | Para chegar em | Acao de banco | Acao de config | Quebra algo? |
 |---|---|---|---|
+| **1.9.3** | — (nenhuma migracao) | **So PagTrust:** quem tem `gateways_config.pagtrust` no `SITE_CONFIG` (toda instalacao feita pelo playbook com PagTrust) troca `"indexador": "sck"` por `"indexador": "xcod"` (o `caminho` continua `sck`) **no mesmo deploy**. Sem `gateways_config`: nada a fazer. Quem nao usa PagTrust: nada | So para quem usa **PagTrust**: o link do checkout passa a levar o id em `xcod` e as UTMs em `sck` (como a Hotmart), e o webhook passa a achar o visitante; as UTMs da venda PagTrust deixam de vir com o id no `utm_source`. Nao quebra nada, mas **o deploy sozinho nao muda nada** para quem tem `gateways_config` — ver "Mudancas de comportamento da 1.9.3" |
 | **1.9.2** | `migrations/006_add_cleanup_and_email_indexes.sql` (**todos**, recomendada) | — (nenhuma) | Nao quebra o tracking, **mas aplicar tem custo de escrita**: criar indice grava 1 linha por linha indexada e o D1 Free recusa escritas apos 100 mil/dia. **Nao rode a 006 inteira num comando sem conferir a regra de custo** — ver "A migracao 006 da 1.9.2" |
 | **1.9.1** | — (nenhuma migracao) | — (nenhuma). O bloco `cookies` do `SITE_CONFIG` passa a ser ignorado e o `logging.retention_days` nunca foi lido: os dois podem sair | Nao quebra; muda numero: com GA4, some a linha `google_analytics_4 \| page_view` do D1 (o `page_view` passou para o navegador); quem configurou o `cookies.user` da 1.9.0 da id novo a quem so tinha a chave antiga — ver "Mudancas de comportamento da 1.9.1" |
 | **1.9.0** | — (nenhuma migracao) | Opcional, tudo opt-in: `platforms.ga4.unattributed_purchases`, `fdv.ip_fallback`, `collect_url` — ver abaixo (o `cookies.user` que a 1.9.0 trazia saiu na 1.9.1). **Excecao:** quem tinha `collect_url` absoluto como patch local no `serve-webjs.js` poe a chave no `SITE_CONFIG` no **mesmo** deploy | Nao — sem as chaves nada some; ver "Mudancas de comportamento da 1.9.0" |
@@ -80,12 +81,14 @@ duas vezes nao e erro. Sem ela o tracking funciona igual, mas a cada limpeza o D
 **Regra de custo (confira antes de aplicar).**
 
 ```bash
-npx wrangler d1 execute tracking_db --remote --command "SELECT (SELECT COUNT(*) FROM user_store) AS user_store, (SELECT COUNT(*) FROM webhook_raw) AS webhook_raw"
+npx wrangler d1 execute tracking_db --remote --command "SELECT (SELECT COUNT(*) FROM user_store) AS user_store, (SELECT COUNT(*) FROM user_store WHERE email <> '') AS com_email, (SELECT COUNT(*) FROM webhook_raw) AS webhook_raw"
 ```
 
-Custo da 006 inteira ≈ **1 × `user_store` + `webhook_raw`** linhas escritas (o indice de `updated_at` grava
-1 por visitante; o de e-mail e parcial e so grava quem tem e-mail), **+ o `DROP INDEX`**, cujo custo a
-documentacao do D1 nao informa (anote o `rows_written` na primeira aplicacao).
+Custo da 006 inteira ≈ **`user_store` + visitantes com e-mail + `webhook_raw`** linhas escritas. **Medido**
+(no laboratorio, com 52 linhas, e num cliente real com 56.781 visitantes): `CREATE INDEX` grava **1 linha
+por linha indexada + 1**, e o `DROP INDEX` grava **1 linha**. No cliente real: `idx_user_store_updated_at`
+56.839 + e-mail parcial 2.901 + `idx_webhook_raw_timestamp` 678 + `DROP` 1 = **~60,4 mil**. Confira o
+`rows_written` de cada comando com `--json`.
 Some as escritas que a **conta** ja fez no dia UTC (painel da Cloudflare >
 D1 > "rows written"). No plano **Free**, se `custo + escritas do dia` chegar perto de ~90 mil, **nao rode
 o arquivo inteiro**: siga a Opcao A ou B. Instalacao pequena (ex.: `user_store` abaixo de ~15 mil linhas e
@@ -104,14 +107,14 @@ escrita (cada evento grava uma linha por destino no log `events`, mais os indice
 lancamento** e comece entre **20h45 e 20h50 de Brasilia** (ou num dia de pouco trafego). **Nunca logo
 apos as 21h:** o custo cairia no dia UTC novo, o pior caso (bloqueio de ate 24 h). Se nao comecou ate
 20h55, deixe para o dia seguinte. Antes, confira no painel que as escritas da conta no dia UTC estao
-baixas (≤ ~38 mil e 1 indice de ~57 mil cabe; confira a conta pelo tamanho do seu banco). Um `--command`
-por indice, com `--json` para ler o `rows_written` real de cada um (anote, principalmente o do `DROP`):
+baixas (≤ ~38 mil e o indice de `updated_at`, de ~57 mil num banco de 56 mil visitantes, cabe; confira a conta pelo
+tamanho do seu banco). Um `--command` por indice, com `--json` para ler o `rows_written` real de cada um:
 
 ```bash
 # noite 1 (resolve ~91% das leituras)
 npx wrangler d1 execute tracking_db --remote --json --command "CREATE INDEX IF NOT EXISTS idx_user_store_updated_at ON user_store (updated_at)"
 npx wrangler d1 execute tracking_db --remote --json --command "CREATE INDEX IF NOT EXISTS idx_webhook_raw_timestamp ON webhook_raw (timestamp)"
-# o de e-mail e parcial e pequeno: crie ANTES do DROP (o DROP, de custo desconhecido, e o que pode esperar)
+# o de e-mail e parcial e pequeno: crie ANTES do DROP (o DROP custa 1 linha, pode esperar)
 npx wrangler d1 execute tracking_db --remote --json --command "CREATE INDEX IF NOT EXISTS idx_user_store_email_nocase ON user_store (email COLLATE NOCASE) WHERE email <> ''"
 npx wrangler d1 execute tracking_db --remote --json --command "DROP INDEX IF EXISTS idx_user_store_email"
 ```
@@ -129,6 +132,45 @@ npx wrangler d1 execute tracking_db --remote --command "SELECT name FROM sqlite_
 
 Devem aparecer `idx_user_store_updated_at`, `idx_user_store_email_nocase` e `idx_webhook_raw_timestamp`
 (e **nao** mais `idx_user_store_email`).
+
+### Mudancas de comportamento da 1.9.3
+
+**So a PagTrust.** A PagTrust usa o payload da Hotmart: o webhook le o id do visitante em `origin.xcod` e as
+UTMs em `origin.sck`. Ate a 1.9.2 o `web.js` injetava no link da PagTrust `sck=<id>` (id e UTMs na mesma
+chave), entao o webhook nao achava o id e a venda saia sem identidade. Desde a 1.9.3 o link leva `xcod=<id>`
+e `sck=<UTMs>`, igual ao da Hotmart. **Sem migracao.** Tambem melhora o relatorio: ate a 1.9.2 a venda PagTrust
+saia com `utm_source = <id do visitante>` (o `sck` levava o id); agora as UTMs sao as reais.
+
+> ⚠️ **O deploy sozinho nao basta para quem tem `gateways_config`.** O bloco `gateways_config` do `SITE_CONFIG`
+> **substitui a tabela padrao do `web.js` inteira** (nao ha merge). A instalacao feita pelo playbook grava esse
+> bloco com a entrada que estava na tabela padrao da epoca (`"indexador": "sck"` para a PagTrust), entao **a maioria
+> dos clientes PagTrust precisa da troca abaixo**; sem ela o link continua igual e nada muda.
+
+**1. Achar o caso** (na pasta do projeto, onde esta o `wrangler.toml`):
+
+```bash
+grep -o '"pagtrust":{[^}]*}' wrangler.toml
+```
+
+- Sem saida: o cliente nao tem `gateways_config` (ou nao tem PagTrust nele). **Nada a fazer**: vale a tabela nova.
+- Com `"indexador":"sck"`: fazer a troca.
+- Ja com `"indexador":"xcod"`: nada a fazer.
+
+**2. A edicao exata** no `[vars] SITE_CONFIG` do `wrangler.toml`: so a entrada da PagTrust, e so uma palavra
+(**editar a entrada, nunca colar o config por cima**, como na regra do Passo 5):
+
+```
+"pagtrust":{"domains":["pagtrust.com","pagtrust.com.br","checkout.pagtrust.com.br"],"caminho":"sck","indexador":"sck"}
+                                                                                                          ^^^^^ vira "xcod"
+"pagtrust":{"domains":["pagtrust.com","pagtrust.com.br","checkout.pagtrust.com.br"],"caminho":"sck","indexador":"xcod"}
+```
+
+Os `domains` do cliente podem ser outros; o que muda e so o valor de `indexador`, de `sck` para `xcod`
+(`caminho` continua `sck`). Suba isso no **mesmo** deploy da 1.9.3 (Passo 6).
+
+**3. Conferir depois do deploy:** abra uma pagina do site com link `checkout.pagtrust.com.br` e veja `xcod=<id>`
+na URL do link. **Se `xcod=` nao aparecer, o `gateways_config` ainda esta com `sck`** (ou o deploy nao subiu).
+A venda seguinte deve chegar com `marca_user` preenchido.
 
 ### Mudancas de comportamento da 1.9.1
 
@@ -402,6 +444,8 @@ npx wrangler d1 execute tracking_db --remote --command "SELECT COUNT(*) FROM sub
 > e volta a funcionar sozinha, sem novo deploy — igual ao caso do `gclid`.
 
 ## Passo 5 — Config novo (so o que a versao pede)
+
+> **1.9.3 (so PagTrust):** trocar `"indexador": "sck"` por `"xcod"` na entrada `pagtrust` do `gateways_config`, se existir — ver "Mudancas de comportamento da 1.9.3".
 
 **A 1.9.1 nao exige config novo.** O bloco `cookies` passa a ser ignorado: o `cookies.user` foi
 removido, quem o configurou volta a `marca_user` e os visitantes que so tinham o id na chave antiga
